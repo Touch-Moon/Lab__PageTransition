@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Page Transition — Creative Moon</title>
+  <meta name="description" content="A page-load + page-to-page slide-up transition study. Four pages, gray scale, controlled by a menu and a side pager." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,700,900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --font-sans: 'Satoshi', system-ui, -apple-system, sans-serif;
+      --font-mono: 'DM Mono', 'Courier New', monospace;
+
+      /* Motion — slide-up reveal */
+      --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+      --ease-slide: cubic-bezier(0.25, 0.1, 0.25, 1);
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      font-family: var(--font-sans);
+      background: #151515;
+      /* chrome (UI) color, swapped per active page theme */
+      --chrome: #ededed;
+      --chrome-dim: rgba(255, 255, 255, 0.42);
+      --chrome-line: rgba(255, 255, 255, 0.20);
+      --chrome-fill: rgba(255, 255, 255, 0.05);
+      transition: background 0.5s ease;
+    }
+    body[data-theme="dark"] {
+      --chrome: #ededed;
+      --chrome-dim: rgba(255, 255, 255, 0.42);
+      --chrome-line: rgba(255, 255, 255, 0.20);
+      --chrome-fill: rgba(255, 255, 255, 0.05);
+    }
+    body[data-theme="light"] {
+      --chrome: #1a1a1a;
+      --chrome-dim: rgba(0, 0, 0, 0.45);
+      --chrome-line: rgba(0, 0, 0, 0.16);
+      --chrome-fill: rgba(0, 0, 0, 0.04);
+    }
+
+    /* ── Pages ──────────────────────────────────────────────────────────── */
+    .page {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      display: none;            /* shown via JS */
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transform-origin: 50% 50%;
+      background: var(--bg);
+      color: var(--fg);
+      will-change: transform;
+    }
+    .page[data-page="home"]    { --bg: #151515; --fg: #ededed; }  /* near-black */
+    .page[data-page="about"]   { --bg: #2c2c2c; --fg: #ededed; }  /* dark gray  */
+    .page[data-page="work"]    { --bg: #6e6e6e; --fg: #f7f7f7; }  /* mid gray   */
+    .page[data-page="contact"] { --bg: #d3d3d3; --fg: #1a1a1a; }  /* light gray */
+
+    .page__index {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 400;
+      letter-spacing: 0.32em;
+      text-transform: uppercase;
+      opacity: 0.55;
+      margin-bottom: 1.4rem;
+    }
+    .page__title {
+      font-weight: 900;
+      font-size: clamp(3.2rem, 15vw, 12rem);
+      line-height: 0.9;
+      letter-spacing: -0.03em;
+      text-align: center;
+    }
+
+    /* ── Intro / loading page ───────────────────────────────────────────── */
+    .loader {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: #e9e9e9;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .loader__content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      will-change: transform;
+    }
+    .loader__logo { width: 116px; height: auto; }
+    .loader__logo path { fill: #161616; opacity: 0; }  /* staggered in */
+    .loader__word {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 400;
+      letter-spacing: 0.34em;
+      text-transform: uppercase;
+      color: rgba(22, 22, 22, 0.55);
+      margin-top: 1.5rem;
+      opacity: 0;
+    }
+
+    /* ── Chrome (menu / pager / colophon) — fade in after intro ─────────── */
+    .chrome { opacity: 0; transition: opacity 0.6s ease; }
+    .chrome.is-ready { opacity: 1; }
+
+    /* Bottom menu */
+    .menu {
+      position: fixed;
+      left: 50%;
+      bottom: 1.6rem;
+      transform: translateX(-50%);
+      z-index: 50;
+      display: flex;
+      gap: 0.4rem;
+      padding: 0.4rem;
+      border: 1px solid var(--chrome-line);
+      border-radius: 999px;
+      background: var(--chrome-fill);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .menu__item {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--chrome-dim);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 0.5rem 1rem;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: color 0.3s ease, background 0.3s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .menu__item:hover { color: var(--chrome); }
+    .menu__item.is-active {
+      color: var(--chrome);
+      background: var(--chrome-fill);
+      box-shadow: inset 0 0 0 1px var(--chrome-line);
+    }
+
+    /* Right control panel — transition settings */
+    .panel {
+      position: fixed;
+      right: 1.6rem;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 50;
+      width: 218px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.05rem;
+      padding: 1.15rem 1.2rem;
+      border: 1px solid var(--chrome-line);
+      border-radius: 16px;
+      background: var(--chrome-fill);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: var(--chrome);
+      accent-color: var(--chrome);
+    }
+    .panel__head { display: flex; align-items: center; justify-content: space-between; }
+    .panel__title {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+    .panel__preview {
+      appearance: none;
+      border: 1px solid var(--chrome-line);
+      background: transparent;
+      color: var(--chrome);
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 0.32rem 0.6rem;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .panel__preview:hover { background: var(--chrome-fill); border-color: var(--chrome-dim); }
+
+    .ctrl { display: flex; flex-direction: column; gap: 0.5rem; }
+    .ctrl__row, .ctrl__label {
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--chrome-dim);
+    }
+    .ctrl__row { display: flex; align-items: center; justify-content: space-between; }
+    .ctrl__row output { color: var(--chrome); }
+
+    .panel input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 2px; margin: 0.1rem 0;
+      background: var(--chrome-line);
+      border-radius: 2px; cursor: pointer;
+    }
+    .panel input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--chrome); border: 0; cursor: pointer;
+    }
+    .panel input[type="range"]::-moz-range-thumb {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--chrome); border: 0; cursor: pointer;
+    }
+
+    .panel select {
+      appearance: none; -webkit-appearance: none;
+      width: 100%;
+      background: transparent;
+      color: var(--chrome);
+      border: 1px solid var(--chrome-line);
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      padding: 0.45rem 0.6rem;
+      cursor: pointer;
+    }
+    .panel select option { color: #1a1a1a; }
+
+    .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3rem; }
+    .seg button {
+      appearance: none;
+      border: 1px solid var(--chrome-line);
+      background: transparent;
+      color: var(--chrome-dim);
+      border-radius: 8px;
+      height: 30px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      line-height: 1;
+      transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .seg button:hover { color: var(--chrome); }
+    .seg button.is-active { color: var(--chrome); background: var(--chrome-fill); border-color: var(--chrome-dim); }
+
+    /* Bottom-left colophon */
+    .colophon {
+      position: fixed;
+      left: 1.6rem;
+      bottom: 1.6rem;
+      z-index: 50;
+      max-width: 300px;
+      color: var(--chrome);
+    }
+    .colophon__bio {
+      font-size: 0.82rem;
+      line-height: 1.5;
+      font-weight: 500;
+      margin-bottom: 0.6rem;
+    }
+    .colophon__note {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 300;
+      line-height: 1.65;
+      color: var(--chrome-dim);
+      margin-bottom: 0.7rem;
+    }
+    .colophon__link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--chrome);
+      text-decoration: none;
+      border-bottom: 1px solid var(--chrome-line);
+      padding-bottom: 2px;
+      transition: border-color 0.2s ease;
+    }
+    .colophon__link:hover { border-color: var(--chrome); }
+
+    @media (max-width: 720px) {
+      .colophon { display: none; }
+      .panel { right: 0.9rem; width: 190px; padding: 0.95rem; gap: 0.85rem; }
+      .menu__item { padding: 0.45rem 0.7rem; font-size: 0.68rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .chrome, body { transition: none; }
+    }
+  </style>
+</head>
+<body data-theme="dark">
+
+  <!-- ── Pages ────────────────────────────────────────────────────────── -->
+  <main>
+    <section class="page" id="page-home" data-page="home">
+      <span class="page__index">01 — Index</span>
+      <h1 class="page__title">Home</h1>
+    </section>
+    <section class="page" id="page-about" data-page="about">
+      <span class="page__index">02 — Profile</span>
+      <h1 class="page__title">About</h1>
+    </section>
+    <section class="page" id="page-work" data-page="work">
+      <span class="page__index">03 — Selected</span>
+      <h1 class="page__title">Work</h1>
+    </section>
+    <section class="page" id="page-contact" data-page="contact">
+      <span class="page__index">04 — Say&nbsp;hello</span>
+      <h1 class="page__title">Contact</h1>
+    </section>
+  </main>
+
+  <!-- ── Loading page (intro) — M logo ────────────────────────────────── -->
+  <div class="loader" id="loader">
+    <div class="loader__content" id="loaderContent">
+      <svg class="loader__logo" id="loaderLogo" viewBox="0 0 464 261" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Creative Moon">
+        <path d="M408.467 169.324C411.648 163.87 419.53 163.87 422.712 169.324L461.729 236.202C468.142 247.195 460.212 261 447.484 261H383.695C370.967 261 363.037 247.195 369.45 236.202L408.467 169.324Z" />
+        <path d="M311.562 5.00464C315.379 -1.61076 324.918 -1.61079 328.735 5.00464L405.694 138.377C394.307 124.562 371.883 125.803 362.478 142.101L303.396 244.492C297.505 254.701 286.614 260.99 274.827 260.99H181.032C173.397 260.99 168.626 252.714 172.446 246.096L311.562 5.00464Z" />
+        <path d="M140.461 4.96156C144.279 -1.65384 153.817 -1.65387 157.634 4.96156L234.594 138.334C223.206 124.519 200.782 125.76 191.378 142.058L132.295 244.449C126.404 254.658 115.513 260.947 103.726 260.947H9.93073C2.29608 260.947 -2.47441 252.671 1.34469 246.053L140.461 4.96156Z" />
+        <path d="M234.594 0.0432818C252.582 0.0433226 267.165 14.624 267.165 32.6101C267.165 50.5962 252.582 65.177 234.594 65.177C216.605 65.177 202.023 50.5962 202.023 32.6101C202.023 14.624 216.605 0.0432818 234.594 0.0432818Z" />
+      </svg>
+      <p class="loader__word">Creative Moon</p>
+    </div>
+  </div>
+
+  <!-- ── Right control panel — transition settings ────────────────────── -->
+  <aside class="panel chrome" id="panel" aria-label="Transition settings">
+    <div class="panel__head">
+      <span class="panel__title">Transition</span>
+      <button class="panel__preview" id="previewBtn">Preview ▸</button>
+    </div>
+
+    <label class="ctrl">
+      <span class="ctrl__row"><span>Duration</span><output id="outDur">700ms</output></span>
+      <input type="range" id="inDur" min="150" max="1500" step="10" value="700" />
+    </label>
+
+    <label class="ctrl">
+      <span class="ctrl__row"><span>Start scale</span><output id="outScale">0.70</output></span>
+      <input type="range" id="inScale" min="0.4" max="1" step="0.01" value="0.7" />
+    </label>
+
+    <label class="ctrl">
+      <span class="ctrl__label">Easing</span>
+      <select id="inEase">
+        <option value="cubic-bezier(0.25, 0.1, 0.25, 1)">Smooth</option>
+        <option value="cubic-bezier(0.22, 0.61, 0.36, 1)">Ease out</option>
+        <option value="cubic-bezier(0.16, 1, 0.3, 1)">Expo out</option>
+        <option value="cubic-bezier(0.65, 0, 0.35, 1)">Ease in-out</option>
+        <option value="cubic-bezier(0.34, 1.56, 0.64, 1)">Back out</option>
+        <option value="linear">Linear</option>
+      </select>
+    </label>
+
+    <div class="ctrl">
+      <span class="ctrl__label">Direction</span>
+      <div class="seg" id="segDir">
+        <button type="button" data-dir="up" class="is-active" aria-label="Slide up">↑</button>
+        <button type="button" data-dir="down" aria-label="Slide down">↓</button>
+        <button type="button" data-dir="left" aria-label="Slide left">←</button>
+        <button type="button" data-dir="right" aria-label="Slide right">→</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Bottom menu ──────────────────────────────────────────────────── -->
+  <nav class="menu chrome" id="menu" aria-label="Main">
+    <button class="menu__item" data-goto="0">Home</button>
+    <button class="menu__item" data-goto="1">About</button>
+    <button class="menu__item" data-goto="2">Work</button>
+    <button class="menu__item" data-goto="3">Contact</button>
+  </nav>
+
+  <!-- ── Bottom-left colophon ─────────────────────────────────────────── -->
+  <footer class="colophon chrome" id="colophon">
+    <p class="colophon__bio">Design Engineer based in Canada — I design in Figma and ship in Next.js, focused on interaction-driven digital experiences.</p>
+    <p class="colophon__note">On the motion — each page slides in over the last, scaling from small to full. Tweak its duration, easing, scale &amp; direction live in the panel on the right, then hit Preview.</p>
+    <a class="colophon__link" href="https://github.com/Touch-Moon" target="_blank" rel="noopener noreferrer">
+      GitHub
+      <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8" /></svg>
+    </a>
+  </footer>
+
+  <script>
+    // ── Constants ──────────────────────────────────────────────────────
+    const EASE_OUT = 'cubic-bezier(0.22, 0.61, 0.36, 1)'; // logo path reveal
+    // M logo has 4 paths [rightPeak, midPeak, leftPeak, dot] —
+    // reveal left→right then the dot. value = stagger step per path index.
+    const LOGO_ORDER = [2, 1, 0, 3];
+    const STEP_DELAY = 100;     // ms between logo paths
+    const COVER_DELAY = 1300;   // when the first page reveals
+
+    // ── Transition settings (live-controlled by the side panel) ────────
+    const settings = {
+      duration: 700,
+      easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
+      scale: 0.7,
+      direction: 'up',  // up | down | left | right
+    };
+
+    // ── Page model ─────────────────────────────────────────────────────
+    const PAGES = [
+      { id: 'home',    theme: 'dark'  },
+      { id: 'about',   theme: 'dark'  },
+      { id: 'work',    theme: 'dark'  },
+      { id: 'contact', theme: 'light' },
+    ];
+    const LAST = PAGES.length - 1;
+
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const sections = PAGES.map(p => document.getElementById('page-' + p.id));
+    const menuItems = Array.from(document.querySelectorAll('.menu__item'));
+    const loader = document.getElementById('loader');
+    const loaderContent = document.getElementById('loaderContent');
+    const loaderLogo = document.getElementById('loaderLogo');
+    const loaderWord = document.querySelector('.loader__word');
+    const chromeEls = Array.from(document.querySelectorAll('.chrome'));
+
+    let current = 0;
+    let animating = false;
+
+    function setChrome(i) {
+      document.body.dataset.theme = PAGES[i].theme;
+      menuItems.forEach((el, idx) => el.classList.toggle('is-active', idx === i));
+    }
+
+    // Off-screen starting transform from current settings
+    function startTransform() {
+      const s = settings.scale;
+      switch (settings.direction) {
+        case 'down':  return `translateY(-100%) scale(${s})`;
+        case 'left':  return `translateX(100%) scale(${s})`;
+        case 'right': return `translateX(-100%) scale(${s})`;
+        default:      return `translateY(100%) scale(${s})`; // up
+      }
+    }
+
+    function slideIn(el) {
+      return el.animate(
+        [
+          { transform: startTransform() },
+          { transform: 'translate(0, 0) scale(1)' },
+        ],
+        { duration: settings.duration, easing: settings.easing, fill: 'forwards' }
+      );
+    }
+
+    function goTo(i) {
+      if (animating || i === current || i < 0 || i > LAST) return;
+      animating = true;
+
+      const incoming = sections[i];
+      const outgoing = sections[current];
+
+      incoming.style.display = 'flex';
+      incoming.style.zIndex = '30';
+      incoming.style.transform = startTransform();
+      incoming.getBoundingClientRect(); // force first frame off-screen
+      setChrome(i); // chrome adapts to the incoming page as it covers
+
+      const settle = () => {
+        incoming.style.transform = '';
+        incoming.style.zIndex = '';
+        outgoing.style.display = 'none';
+        current = i;
+        animating = false;
+      };
+
+      if (reduced) { settle(); return; }
+      slideIn(incoming);
+      setTimeout(settle, settings.duration);
+    }
+
+    // Replay the transition on the current page (panel "Preview")
+    function preview() {
+      if (animating) return;
+      animating = true;
+      const el = sections[current];
+      el.style.zIndex = '30';
+      el.style.transform = startTransform();
+      el.getBoundingClientRect();
+
+      const settle = () => { el.style.transform = ''; el.style.zIndex = ''; animating = false; };
+      if (reduced) { settle(); return; }
+      slideIn(el);
+      setTimeout(settle, settings.duration);
+    }
+
+    // ── Intro / first load ─────────────────────────────────────────────
+    function revealFirstPage() {
+      const home = sections[0];
+      home.style.display = 'flex';
+      home.style.zIndex = '30';
+      home.style.transform = startTransform();
+      home.getBoundingClientRect();
+
+      loaderContent.animate(
+        [{ transform: 'translateY(0)' }, { transform: 'translateY(-50px)' }],
+        { duration: settings.duration, easing: settings.easing, fill: 'forwards' }
+      );
+      slideIn(home);
+
+      setTimeout(() => {
+        home.style.transform = '';
+        home.style.zIndex = '';
+        loader.style.display = 'none';
+        chromeEls.forEach(el => el.classList.add('is-ready'));
+      }, settings.duration);
+    }
+
+    function runIntro() {
+      setChrome(0);
+
+      if (reduced) {
+        sections[0].style.display = 'flex';
+        loader.style.display = 'none';
+        chromeEls.forEach(el => el.classList.add('is-ready'));
+        return;
+      }
+
+      Array.from(loaderLogo.querySelectorAll('path')).forEach((p, idx) => {
+        p.animate(
+          [
+            { opacity: 0, transform: 'translateY(4px)' },
+            { opacity: 1, transform: 'translateY(0)' },
+          ],
+          { duration: 600, delay: 200 + LOGO_ORDER[idx] * STEP_DELAY, easing: EASE_OUT, fill: 'forwards' }
+        );
+      });
+      loaderWord.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 1000, easing: 'ease', fill: 'forwards' });
+
+      setTimeout(revealFirstPage, COVER_DELAY);
+    }
+
+    // ── Panel: live transition controls ────────────────────────────────
+    const inDur = document.getElementById('inDur');
+    const outDur = document.getElementById('outDur');
+    const inScale = document.getElementById('inScale');
+    const outScale = document.getElementById('outScale');
+    const inEase = document.getElementById('inEase');
+    const segBtns = Array.from(document.querySelectorAll('#segDir button'));
+
+    inDur.addEventListener('input', () => {
+      settings.duration = Number(inDur.value);
+      outDur.textContent = settings.duration + 'ms';
+    });
+    inScale.addEventListener('input', () => {
+      settings.scale = Number(inScale.value);
+      outScale.textContent = settings.scale.toFixed(2);
+    });
+    inEase.addEventListener('change', () => { settings.easing = inEase.value; });
+    segBtns.forEach(b => b.addEventListener('click', () => {
+      segBtns.forEach(x => x.classList.toggle('is-active', x === b));
+      settings.direction = b.dataset.dir;
+    }));
+    document.getElementById('previewBtn').addEventListener('click', preview);
+
+    // ── Navigation (bottom menu + arrow keys) ──────────────────────────
+    menuItems.forEach(el => el.addEventListener('click', () => goTo(Number(el.dataset.goto))));
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') goTo(current - 1);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') goTo(current + 1);
+    });
+
+    runIntro();
+  </script>
+</body>
+</html>
